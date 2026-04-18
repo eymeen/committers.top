@@ -109,8 +109,61 @@ func locationMatchesThreshold(userLocation string, locationKeywords []string, th
 	return false
 }
 
-// FilterByLocationThreshold removes users whose raw location field does not
-// match any of the queried location keywords within the first `threshold` tokens.
+// IsLikelyFakeCommitter returns true when a user's GitHub activity pattern
+// strongly suggests that their commit count is inflated by automation, scripts,
+// or bulk-push workflows rather than genuine software development.
+//
+// The thresholds are intentionally conservative to avoid false-positives on
+// extremely productive real developers:
+//
+//  1. >50 000 commits in a year — no human being ships code at 137 commits/day.
+//  2. >5 000 commits with fewer than 10 pull requests — automated pushers
+//     almost never open PRs because they're not collaborating with anyone.
+//  3. >3 000 commits with <3 followers — bot/throwaway accounts that nobody
+//     follows despite allegedly massive output.
+func IsLikelyFakeCommitter(user github.User) bool {
+	// Rule 1: physically impossible yearly commit rate.
+	if user.CommitsCount > 50000 {
+		return true
+	}
+
+	// Rule 2: high volume, nearly zero pull-request activity.
+	if user.CommitsCount > 5000 && user.PullRequestsCount < 10 {
+		return true
+	}
+
+	// Rule 3: high volume, essentially no followers.
+	if user.CommitsCount > 3000 && user.FollowerCount < 3 {
+		return true
+	}
+
+	return false
+}
+
+// FilterUsers applies two fairness filters in a single pass:
+//  1. Location threshold  — only accept users whose location field starts with
+//     a queried keyword within the first `threshold` tokens.
+//  2. Fake-committer detection — skip users whose commit patterns indicate
+//     automated or bulk-generated activity.
+//
+// Passing an empty locations slice disables the location filter (worldwide).
+func FilterUsers(results github.GithubSearchResults, locations []string, threshold int) github.GithubSearchResults {
+	filtered := make([]github.User, 0, len(results.Users))
+	for _, u := range results.Users {
+		if IsLikelyFakeCommitter(u) {
+			continue
+		}
+		if len(locations) > 0 && !locationMatchesThreshold(u.Location, locations, threshold) {
+			continue
+		}
+		filtered = append(filtered, u)
+	}
+	results.Users = filtered
+	return results
+}
+
+// FilterByLocationThreshold is kept for backwards compatibility and targeted
+// testing. Prefer FilterUsers for production code paths.
 func FilterByLocationThreshold(results github.GithubSearchResults, locations []string, threshold int) github.GithubSearchResults {
 	if len(locations) == 0 {
 		return results
@@ -146,9 +199,9 @@ func GithubTop(options Options) (github.GithubSearchResults, error) {
 		return github.GithubSearchResults{}, err
 	}
 
-	// Apply fairness threshold: only keep users whose location starts with one
-	// of the queried keywords (within the first LocationThreshold tokens).
-	users = FilterByLocationThreshold(users, options.Locations, options.LocationThreshold)
+	// Apply fairness filters: fake-committer detection and
+	// location-threshold check.
+	users = FilterUsers(users, options.Locations, options.LocationThreshold)
 
 	return users, nil
 }

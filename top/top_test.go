@@ -169,3 +169,52 @@ func TestIsLikelyFakeCommitter_ActiveDeveloperNotFlagged(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Blacklist tests
+// ---------------------------------------------------------------------------
+
+func TestIsBlacklisted_KnownAbuser(t *testing.T) {
+	for _, name := range []string{
+		"themiralay", "komutan234", "buraksocial",
+		"Zer0-Bug", "wajahat-ali-mir-dev", "haroonrashidzadran",
+	} {
+		if !IsBlacklisted(name) {
+			t.Errorf("'%s' should be blacklisted", name)
+		}
+	}
+}
+
+func TestIsBlacklisted_NormalUser(t *testing.T) {
+	if IsBlacklisted("torvalds") {
+		t.Fatal("torvalds should not be blacklisted")
+	}
+}
+
+func TestIsBlacklisted_CaseInsensitive(t *testing.T) {
+	if !IsBlacklisted("THEMIRALAY") {
+		t.Fatal("blacklist check should be case-insensitive")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// FilterUsers integration test
+// ---------------------------------------------------------------------------
+
+func TestFilterUsers_RemovesBlacklistedAndFake(t *testing.T) {
+	results := github.GithubSearchResults{
+		Users: []github.User{
+			{Login: "torvalds", CommitsCount: 800, PullRequestsCount: 30, FollowerCount: 1000, Location: "Portland, OR"},
+			{Login: "wajahat-ali-mir-dev", CommitsCount: 200, PullRequestsCount: 1, FollowerCount: 5, Location: "uk mx ksa"},
+			{Login: "fakebot", CommitsCount: 90000, PullRequestsCount: 0, FollowerCount: 0, Location: "Germany"},
+		},
+	}
+	out := FilterUsers(results, []string{"portland", "germany", "uk", "oregon"}, 2)
+	if len(out.Users) != 1 {
+		t.Fatalf("expected 1 user (torvalds), got %d: %+v", len(out.Users), out.Users)
+	}
+	if out.Users[0].Login != "torvalds" {
+		t.Fatalf("expected torvalds, got %s", out.Users[0].Login)
+	}
+}
+
+

@@ -140,16 +140,20 @@ func IsLikelyFakeCommitter(user github.User) bool {
 	return false
 }
 
-// FilterUsers applies two fairness filters in a single pass:
+// FilterUsers applies three fairness filters in a single pass:
 //  1. Location threshold  — only accept users whose location field starts with
 //     a queried keyword within the first `threshold` tokens.
 //  2. Fake-committer detection — skip users whose commit patterns indicate
 //     automated or bulk-generated activity.
+//  3. Blacklist — remove known abusers by GitHub login (case-insensitive).
 //
 // Passing an empty locations slice disables the location filter (worldwide).
 func FilterUsers(results github.GithubSearchResults, locations []string, threshold int) github.GithubSearchResults {
 	filtered := make([]github.User, 0, len(results.Users))
 	for _, u := range results.Users {
+		if IsBlacklisted(u.Login) {
+			continue
+		}
 		if IsLikelyFakeCommitter(u) {
 			continue
 		}
